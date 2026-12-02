@@ -1,0 +1,196 @@
+1-alt of circuits > avg(alt of all circuits) (subquery)
+select top 5 name,alt,country
+from circuits
+where alt > (
+select avg(alt)
+from circuits)
+order by alt desc
+
+
+name	alt	country
+Autódromo Hermanos Rodríguez	2227	Mexico
+Kyalami	1460	South Africa
+Autódromo Internacional Nelson Piquet	1126	Brazil
+Charade Circuit	790	France
+Autódromo José Carlos Pace	785	Brazil
+--------------------------------------------------------------
+2- most drivers have accidents > avg(driver)accident  (sub_query)
+select d.surname,c.name,COUNT(r.resultid) as total_acc
+from results r
+inner join drivers d
+on r.driverId = d.driverId
+inner join constructors c
+on r.constructorId = c.constructorId
+inner join status s
+on r.statusId = s.statusId
+WHERE s.status IN ('Accident', 'Collision', 'Engine', 'Gearbox')
+group by d.surname,c.name
+having COUNT(r.resultid) > (
+select count(*) * 1.0 /count(distinct r2.driverid)
+from results r2
+join status s2 on r2.statusId = s2.statusId
+where s2.status in ('Accident', 'Collision', 'Engine', 'Gearbox')
+)
+order by total_acc desc
+
+(total drivers 136)
+top 5  
+
+surname	name	total_acc
+Häkkinen	McLaren	31
+Martini	Minardi	30
+Alesi	Ferrari	26
+Berger	Ferrari	26
+Laffite	Ligier	26
+-------------------------------------------------------------------
+3- most accident repeated (sub_query)
+select s.status,count(r.statusid) as total_status
+from results r
+inner join status s
+on r.statusId = s.statusId
+group by s.status
+having count(r.statusid) > (
+SELECT COUNT(*) * 1.0 / COUNT(DISTINCT statusId)
+ FROM results
+)
+order by count(r.statusid) desc
+
+status	total_status
+Finished	7674
++1 Lap	4037
+Engine	2026
++2 Laps	1613
+Accident	1062
+Did not qualify	1025
+Collision	854
+Gearbox	810
+Spun off	795
++3 Laps	731
+Suspension	431
++4 Laps	405
+Did not prequalify	331
+Transmission	321
+Electrical	316
+------------------------------
+4-does grid matters? (cte)
+
+with polepositionwins as (
+select count(*) as wins_from_pole
+from results
+where grid = 1 and position = 1 
+)
+SELECT 
+    wins_from_pole,
+    (SELECT COUNT(*) FROM results WHERE positionOrder = 1) AS total_races,
+   CAST(wins_from_pole * 100.0 / (SELECT COUNT(*) FROM results WHERE positionOrder = 1) AS DECIMAL(5,2)) AS win_percentage
+FROM PolePositionWins;
+
+wins_from_pole	total_races	win_percentage
+481	1128	42.64
+--------------------------------------------------
+5- does fastest lap matters (cte)
+
+WITH fastest_lapwins AS (
+    SELECT COUNT(*) AS wins_fastestlap
+    FROM results
+    WHERE positionOrder = 1 AND rank = '1'
+)
+SELECT 
+    wins_fastestlap,
+    (SELECT COUNT(*) FROM results WHERE rank = '1') AS total_fastest_lap_races,
+    CAST(wins_fastestlap * 100.0 / (SELECT COUNT(*) FROM results WHERE rank = '1') AS DECIMAL(5,2)) AS win_precantage
+FROM fastest_lapwins;
+
+
+wins_fastestlap	total_fastest_lap_races	win_precantage
+126	410	30.73
+--------------------------------------------------------------
+6-total wins for constructors (aggregation)
+
+select c.name,count(r.positionOrder) total_wins
+from constructors c
+join results r
+on  c.constructorId = r.constructorId
+where positionOrder = 1
+group by name 
+having count(r.positionOrder) > 50
+order by count(r.positionOrder) desc
+
+
+name	total_wins
+Ferrari	249
+McLaren	185
+Mercedes	129
+Red Bull	122
+Williams	114
+-------------------------------------------------------------
+7-least mechanic prob for constructors (aggregation)
+select c.name,count(r.statusId) total_mechanicprob
+from results r
+join status s
+on r.statusId = s.statusId 
+join races ra
+on r.raceId = ra.raceId
+join constructors c
+on r.constructorId = c.constructorId
+where s.status in('Mechanical','Accident','engine','Gearbox')
+group by c.name
+having count(r.statusId) > 5
+order by count(r.statusId) asc
+------------------------------------------------------------
+8-best driver every season (window function)
+
+select ra.year,
+	   concat(d.surname,' ',d.forename) as name ,
+	   count(r.positionorder) as total_win,
+	   DENSE_RANK() over(partition by ra.year order by count(r.positionorder)desc) as ranking
+from results r
+join races ra 
+on r.raceId = ra.raceId
+join drivers d
+on r.driverId = d.driverId
+WHERE r.positionOrder = 1
+group by ra.year,d.surname,d.forename
+order by ra.year
+---------------------------------------------------------
+9-circuits have more accidents,(aggregation)
+
+select c.name,c.country,count(r.statusId) as total_accidents
+from results r
+join races ra
+on r.raceId = ra.raceId
+join status s 
+on r.statusId  = s.statusId
+join circuits c
+on ra.circuitId = c.circuitId
+where s.status in ('Accident','Collision','Spun off','Tyre','Suspension') and ra.year between 2000 and 2024
+group by c.name,c.country
+order by count(r.statusId) desc
+
+
+name	country	total_accidents
+Circuit de Monaco	Monaco	79
+Albert Park Grand Prix Circuit	Australia	77
+Autódromo José Carlos Pace	Brazil	62
+Circuit Gilles Villeneuve	Canada	58
+Circuit de Spa-Francorchamps	Belgium	51
+--------------------------------------------------------
+10-years_accidents_comparison,(window function )
+
+with decade_accidents as(
+select ra.year AS year_accidents,count(r.statusId) status_count
+from results r
+join races ra
+on r.raceId = ra.raceId
+join status s
+on r.statusId = s.statusId
+where status in ('Accident', 'Collision', 'Spun off', 'Tyre', 'Suspension') and ra.year >=2000
+group by ra.year
+)
+select year_accidents,status_count,
+lag(status_count) over(order by  year_accidents) as preyear_accidents
+from decade_accidents
+
+
+
+
